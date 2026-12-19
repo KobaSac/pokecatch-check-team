@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PokeCatch Check Team</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>PokeCatch Check Team</h1>
+  <p class="sub">Xếp đội, chọn boss, mô phỏng bằng chính luật chiến đấu của game. Chạy hoàn toàn trên trình duyệt của bạn, không cần bản lưu, không gửi dữ liệu đi đâu.</p>
+</header>
+
+<main>
+  <section class="card" aria-labelledby="boss-title">
+    <h2 id="boss-title">Boss</h2>
+    <div class="row">
+      <label>Vùng<select id="region" disabled><option>Đang tải dữ liệu…</option></select></label>
+      <label>Boss<select id="boss" disabled></select></label>
+      <label>Cấp<select id="tier" disabled></select></label>
+    </div>
+    <div id="boss-info" class="boss-info"></div>
+    <h3>Buff shiny theo vùng (%)</h3>
+    <div id="buffs" class="buffs"></div>
+    <p class="hint">Buff chỉ số từ Pokédex shiny của từng vùng (+2% mỗi mốc, tối đa +20%). Mỗi Pokémon shiny nhận buff của vùng nó thuộc về (Mega tính theo dạng gốc); Pokémon thường không được buff.</p>
+  </section>
+
+  <section class="card" aria-labelledby="team-title">
+    <h2 id="team-title">Đội hình</h2>
+    <div class="search">
+      <input id="search" type="search" autocomplete="off" placeholder="Tìm Pokémon theo tên hoặc số dex (thêm chữ “shiny” để lọc bản shiny)…" disabled
+        role="combobox" aria-expanded="false" aria-controls="search-list" aria-autocomplete="list">
+      <ul id="search-list" class="dropdown" role="listbox" hidden></ul>
+    </div>
+    <p id="team-msg" class="hint">Chọn Pokémon trong ô tìm kiếm để thêm vào ô trống. Kéo thanh tên để đổi chỗ giữa các ô.</p>
+    <div id="team" class="team"></div>
+  </section>
+
+  <section class="card actions">
+    <button id="check" class="primary" disabled>Check</button>
+    <button id="stop" hidden>Dừng</button>
+    <label class="runs">Số lượt<select id="runs"><option value="300">300</option><option value="1000" selected>1.000</option><option value="3000">3.000</option></select></label>
+    <button id="share" class="ghost" type="button">Sao chép link đội</button>
+    <div id="progress" class="progress" hidden><div></div></div>
+    <p id="status" class="status" role="status"></p>
+  </section>
+
+  <section id="result" class="card result" hidden aria-live="polite"></section>
+</main>
+
+<footer class="foot">
+  <p>Tỉ lệ thắng là ước lượng Monte Carlo, không bảo đảm. Mô phỏng dùng bộ chiêu đầy đủ, tự đổi Pokémon theo mặc định của game, thời tiết và buổi trong ngày tại lúc bấm Check. Thời gian tính theo tốc độ nhanh nhất của game.</p>
+  <p id="build"></p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
