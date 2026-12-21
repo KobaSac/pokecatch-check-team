@@ -4,55 +4,178 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PokeCatch Check Team</title>
-<link rel="stylesheet" href="style.css">
+<link rel="icon" href="favicon.ico?v=2026-12-21b">
+<link rel="stylesheet" href="style.css?v=2026-12-21b">
 </head>
 <body>
 <header class="top">
   <h1>PokeCatch Check Team</h1>
-  <p class="sub">Xếp đội, chọn boss, mô phỏng bằng chính luật chiến đấu của game. Chạy hoàn toàn trên trình duyệt của bạn, không cần bản lưu, không gửi dữ liệu đi đâu.</p>
+  <div class="data-tools">
+    <button id="export" type="button" title="Tải về một file chứa My PC, đội đã lưu, buff shiny và đội đang xếp">Xuất dữ liệu</button>
+    <button id="import" type="button" title="Nạp file đã xuất (thay toàn bộ dữ liệu hiện tại)">Nhập dữ liệu</button>
+    <input id="import-file" type="file" accept=".json,application/json" hidden>
+  </div>
 </header>
 
 <main>
-  <section class="card" aria-labelledby="boss-title">
-    <h2 id="boss-title">Boss</h2>
-    <div class="row">
-      <label>Vùng<select id="region" disabled><option>Đang tải dữ liệu…</option></select></label>
-      <label>Boss<select id="boss" disabled></select></label>
-      <label>Cấp<select id="tier" disabled></select></label>
-    </div>
-    <div id="boss-info" class="boss-info"></div>
-    <h3>Buff shiny theo vùng (%)</h3>
-    <div id="buffs" class="buffs"></div>
-    <p class="hint">Buff chỉ số từ Pokédex shiny của từng vùng (+2% mỗi mốc, tối đa +20%). Mỗi Pokémon shiny nhận buff của vùng nó thuộc về (Mega tính theo dạng gốc); Pokémon thường không được buff.</p>
+  <section class="card" aria-labelledby="buff-title">
+    <h2 id="buff-title">Buff shiny theo vùng (%) · theo tài khoản</h2>
+    <div id="buffs" class="buffs"><span class="hint">Đang tải dữ liệu…</span></div>
+    <p class="hint">Buff chỉ số từ Pokédex shiny của từng vùng (+2% mỗi mốc, tối đa +20%). Mỗi Pokémon shiny nhận buff của vùng nó thuộc về (Mega tính theo dạng gốc); Pokémon thường không được buff. Dùng chung cho mọi tab.</p>
   </section>
 
-  <section class="card" aria-labelledby="team-title">
-    <h2 id="team-title">Đội hình</h2>
-    <div class="search">
-      <input id="search" type="search" autocomplete="off" placeholder="Tìm Pokémon theo tên hoặc số dex (thêm chữ “shiny” để lọc bản shiny)…" disabled
-        role="combobox" aria-expanded="false" aria-controls="search-list" aria-autocomplete="list">
-      <ul id="search-list" class="dropdown" role="listbox" hidden></ul>
-    </div>
-    <p id="team-msg" class="hint">Chọn Pokémon trong ô tìm kiếm để thêm vào ô trống. Kéo thanh tên để đổi chỗ giữa các ô.</p>
-    <div id="team" class="team"></div>
-  </section>
+  <div class="tabs" role="tablist" aria-label="Chế độ check">
+    <button id="tab-pc" class="tab" role="tab" type="button" aria-controls="panel-pc" aria-selected="true">My PC</button>
+    <button id="tab-legend" class="tab" role="tab" type="button" aria-controls="panel-legend" aria-selected="false">Boss Legend</button>
+    <button id="tab-under" class="tab" role="tab" type="button" aria-controls="panel-under" aria-selected="false">Underground</button>
+    <button id="tab-candy" class="tab" role="tab" type="button" aria-controls="panel-candy" aria-selected="false">Candy Factory</button>
+  </div>
 
-  <section class="card actions">
-    <button id="check" class="primary" disabled>Check</button>
-    <button id="stop" hidden>Dừng</button>
-    <label class="runs">Số lượt<select id="runs"><option value="300">300</option><option value="1000" selected>1.000</option><option value="3000">3.000</option></select></label>
-    <button id="share" class="ghost" type="button">Sao chép link đội</button>
-    <div id="progress" class="progress" hidden><div></div></div>
-    <p id="status" class="status" role="status"></p>
-  </section>
+  <!-- My PC -->
+  <div id="panel-pc" role="tabpanel" aria-labelledby="tab-pc">
+    <section class="card" aria-labelledby="pc-title">
+      <h2 id="pc-title">My PC <span id="pc-count" class="count"></span></h2>
+      <div class="pc-tools">
+        <div class="search">
+          <input id="pc-search" type="search" autocomplete="off" placeholder="Thêm Pokémon: gõ tên hoặc số dex (thêm chữ “shiny” để lọc bản shiny)…" disabled
+            role="combobox" aria-expanded="false" aria-controls="pc-search-list" aria-autocomplete="list">
+          <ul id="pc-search-list" class="dropdown" role="listbox" hidden></ul>
+        </div>
+        <input id="pc-filter" type="search" autocomplete="off" placeholder="Lọc PC theo tên / ghi chú…" disabled aria-label="Lọc Pokémon trong PC">
+      </div>
+      <p id="pc-empty" class="hint">PC đang trống. Thêm những con bạn hay dùng cùng Level, Rank, Taste của chúng; ở các tab đội, các con trong PC hiện đầu danh sách tìm kiếm và tự mang theo thông số.</p>
+      <div id="pc-grid" class="pc-grid"></div>
+      <p class="hint">Bấm vào một con để sửa Level, Rank, Taste, ghi chú hoặc xóa. Mỗi dạng có tối đa một con thường và một con shiny (Garchomp và Mega Garchomp là hai dạng khác nhau). Sửa con trong PC ở bất kỳ đâu, trong PC hay trong ô đội, đều đổi ở mọi nơi đang dùng nó.</p>
+    </section>
+  </div>
 
-  <section id="result" class="card result" hidden aria-live="polite"></section>
+  <!-- Boss Legend -->
+  <div id="panel-legend" role="tabpanel" aria-labelledby="tab-legend" hidden>
+    <section class="card" aria-labelledby="boss-title">
+      <h2 id="boss-title">Boss</h2>
+      <div class="row">
+        <label>Vùng<select id="region" disabled><option>Đang tải dữ liệu…</option></select></label>
+        <label>Boss<select id="boss" disabled></select></label>
+        <label>Cấp<select id="tier" disabled></select></label>
+      </div>
+      <div id="boss-info" class="boss-info"></div>
+    </section>
+
+    <section class="card" aria-labelledby="legend-team-title">
+      <div class="card-head">
+        <h2 id="legend-team-title">Đội hình</h2>
+        <button id="legend-clear" type="button" class="danger clear-team" disabled>Xóa tất cả</button>
+      </div>
+      <div class="search">
+        <input id="legend-search" type="search" autocomplete="off" placeholder="Tìm Pokémon theo tên hoặc số dex (thêm chữ “shiny” để lọc bản shiny)…" disabled
+          role="combobox" aria-expanded="false" aria-controls="legend-search-list" aria-autocomplete="list">
+        <ul id="legend-search-list" class="dropdown" role="listbox" hidden></ul>
+      </div>
+      <p id="legend-team-msg" class="hint">Chọn Pokémon trong ô tìm kiếm để thêm vào ô trống. Kéo thanh tên để đổi chỗ giữa các ô.</p>
+      <div id="legend-team" class="team"></div>
+    </section>
+
+    <section class="card actions">
+      <button id="legend-check" class="primary" type="button" disabled>Check</button>
+      <button id="legend-stop" type="button" hidden>Dừng</button>
+      <label class="runs">Số lượt<select id="legend-runs"><option value="300">300</option><option value="1000" selected>1.000</option><option value="3000">3.000</option></select></label>
+      <div id="legend-progress" class="progress" hidden><div></div></div>
+      <p id="legend-status" class="status" role="status"></p>
+    </section>
+
+    <section id="legend-result" class="card result" hidden aria-live="polite"></section>
+
+    <section class="card" aria-labelledby="legend-saved-title">
+      <h2 id="legend-saved-title">Đội đã lưu</h2>
+      <div id="legend-saved" class="wrap"></div>
+    </section>
+  </div>
+
+  <!-- Underground -->
+  <div id="panel-under" role="tabpanel" aria-labelledby="tab-under" hidden>
+    <section class="card" aria-labelledby="biome-title">
+      <h2 id="biome-title">Biome</h2>
+      <div class="row two">
+        <label>Biome<select id="biome" disabled></select></label>
+        <label>Xuất phát từ tầng<select id="from" disabled></select></label>
+      </div>
+      <div id="biome-info" class="boss-info"></div>
+    </section>
+
+    <section class="card" aria-labelledby="under-team-title">
+      <div class="card-head">
+        <h2 id="under-team-title">Đội hình (3 Pokémon)</h2>
+        <button id="under-clear" type="button" class="danger clear-team" disabled>Xóa tất cả</button>
+      </div>
+      <div class="search">
+        <input id="under-search" type="search" autocomplete="off" placeholder="Tìm Pokémon theo tên hoặc số dex (thêm chữ “shiny” để lọc bản shiny)…" disabled
+          role="combobox" aria-expanded="false" aria-controls="under-search-list" aria-autocomplete="list">
+        <ul id="under-search-list" class="dropdown" role="listbox" hidden></ul>
+      </div>
+      <p id="under-team-msg" class="hint">Chọn Pokémon trong ô tìm kiếm để thêm vào ô trống. Kéo thanh tên để đổi chỗ giữa các ô.</p>
+      <div id="under-team" class="team"></div>
+    </section>
+
+    <section class="card actions">
+      <button id="under-check" class="primary" type="button" disabled>Check</button>
+      <button id="under-stop" type="button" hidden>Dừng</button>
+      <label class="runs">Số lượt<select id="under-runs"><option value="50">50</option><option value="100" selected>100</option><option value="300">300</option></select></label>
+      <div id="under-progress" class="progress" hidden><div></div></div>
+      <p id="under-status" class="status" role="status"></p>
+    </section>
+
+    <section id="under-result" class="card result" hidden aria-live="polite"></section>
+
+    <section class="card" aria-labelledby="saved-title">
+      <h2 id="saved-title">Đội đã lưu theo biome</h2>
+      <div id="saved" class="board"></div>
+    </section>
+  </div>
+
+  <!-- Candy Factory -->
+  <div id="panel-candy" role="tabpanel" aria-labelledby="tab-candy" hidden>
+    <section class="card" aria-labelledby="candy-title">
+      <h2 id="candy-title">Candy Factory</h2>
+      <div class="row two">
+        <label>Hệ hôm nay<select id="candy-type" disabled></select></label>
+      </div>
+      <div id="candy-info" class="boss-info"></div>
+    </section>
+
+    <section class="card" aria-labelledby="candy-team-title">
+      <div class="card-head">
+        <h2 id="candy-team-title">Đội hình (tối đa 6 Pokémon)</h2>
+        <button id="candy-clear" type="button" class="danger clear-team" disabled>Xóa tất cả</button>
+      </div>
+      <div class="search">
+        <input id="candy-search" type="search" autocomplete="off" placeholder="Tìm Pokémon theo tên hoặc số dex (thêm chữ “shiny” để lọc bản shiny)…" disabled
+          role="combobox" aria-expanded="false" aria-controls="candy-search-list" aria-autocomplete="list">
+        <ul id="candy-search-list" class="dropdown" role="listbox" hidden></ul>
+      </div>
+      <p id="candy-team-msg" class="hint">Chọn Pokémon trong ô tìm kiếm để thêm vào ô trống. Kéo thanh tên để đổi chỗ giữa các ô.</p>
+      <div id="candy-team" class="team"></div>
+    </section>
+
+    <section class="card actions">
+      <button id="candy-check" class="primary" type="button" disabled>Check</button>
+      <button id="candy-stop" type="button" hidden>Dừng</button>
+      <label class="runs">Số lượt<select id="candy-runs"><option value="10">10</option><option value="30" selected>30</option><option value="100">100</option></select></label>
+      <div id="candy-progress" class="progress" hidden><div></div></div>
+      <p id="candy-status" class="status" role="status"></p>
+    </section>
+
+    <section id="candy-result" class="card result" hidden aria-live="polite"></section>
+  </div>
 </main>
 
 <footer class="foot">
-  <p>Tỉ lệ thắng là ước lượng Monte Carlo, không bảo đảm. Mô phỏng dùng bộ chiêu đầy đủ, tự đổi Pokémon theo mặc định của game, thời tiết và buổi trong ngày tại lúc bấm Check. Thời gian tính theo tốc độ nhanh nhất của game.</p>
+  <p>Tỉ lệ thắng và số tầng là ước lượng Monte Carlo bằng chính code chiến đấu của game, không bảo đảm. Boss Legend: mô phỏng dùng bộ chiêu đầy đủ, tự đổi Pokémon theo mặc định của game, thời tiết và buổi trong ngày tại lúc bấm Check; thời gian tính theo tốc độ nhanh nhất. Underground: giả định tài khoản đã xong cốt truyện mọi vùng; thời gian là thời gian chuyến thật trong game. Candy Factory: giả định đã xong cốt truyện mọi vùng, chạy từ tầng 1, ngày lấy theo giờ game (Paris) lúc bấm Check; thời gian tính theo tốc độ nhanh nhất.</p>
   <p id="build"></p>
 </footer>
-<script src="app.js"></script>
+<dialog id="pc-dialog" aria-label="Sửa Pokémon trong PC"></dialog>
+<button id="discord" class="discord" type="button" title="Bấm để sao chép tên Discord">Discord: <b>kobasac</b></button>
+<!-- Bump v on every release: app.js hands it to the worker, which adds it to every script it loads, so no browser mixes cached old files with new ones. -->
+<script src="icons/sheet.js?v=2026-12-21b"></script>
+<script src="app.js?v=2026-12-21b"></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
 /* Check team without a save: the player builds a lineup, the game's own rules run the boss trials.
- * Needs data/boss-runtime.js, data/legend-current-runtime.js, the label files and the two engines. */
+ * Needs data/boss-runtime.js, data/legend-current-runtime.js, data/special-runtime.js (Candy Factory), the label files
+ * and the two engines. */
 (function (root) {
   const R = root.BossRuntime;
   const G = R.Game;
@@ -46,7 +47,173 @@
         down: CONFIG.TASTES.DIS0, stats: STATS},
       shinyDex: {max: CONFIG.SHINY_DEX.MAX, steps: CONFIG.SHINY_DEX.STEPS,
         regions: dexRegions().map(region => ({key: region.key, name: region.key === 'unova' ? 'Unova' : region.name}))},
-      pokemon: pokemonList()
+      pokemon: pokemonList(),
+      underground: underCatalog(),
+      candy: candyCatalog()
+    };
+  }
+
+  // ---------- Underground ----------
+  const U = R.Underground;
+  const UNDER = CONFIG.UNDERGROUND;
+  // English biome names, as the extension shows them.
+  const THEME_NAMES = {flooded: 'Flooded', volcanic: 'Volcanic', crystal: 'Crystals', dark: 'Shadowy', ancient: 'Ancients', galleries: 'Tunnels'};
+  const GEODE_TIERS = ['Thường', 'Uncommon', 'Rare', 'Legend', 'Mega'];
+
+  function underCatalog() {
+    return {
+      teamSize: UNDER.TEAM, floors: UNDER.FLOORS, starts: [1, ...(UNDER.START_FLOORS || [])], geodeTiers: GEODE_TIERS,
+      themes: UNDER.THEMES.map(theme => ({key: theme.key, name: THEME_NAMES[theme.key] || theme.name, types: theme.types}))
+    };
+  }
+
+  // An account that has finished every story region, so the wild and guard pools are the full late-game ones.
+  function underSave(mons, steps) {
+    const save = fakeSave(mons, steps);
+    const last = R.STORY.CHAPTERS.length - 1;
+    save.adv = {...(save.adv || {}), unlocked: last + 1, badges: [], chapter: last};
+    return save;
+  }
+
+  // Only the rules the game checks when a team is sent: exactly TEAM Pokémon that may go underground.
+  function underErrors(mons, save) {
+    const errors = [];
+    if (mons.length !== UNDER.TEAM) errors.push(`Đội Underground cần đúng ${UNDER.TEAM} Pokémon.`);
+    G.sandbox(save, () => mons.forEach((mon, index) => {
+      const why = U.why(save.mons.find(other => other.uid === mon.uid));
+      if (why) errors.push(`Ô ${index + 1}: game không cho đi Underground (${why}).`);
+    }));
+    return errors;
+  }
+
+  async function underCheck(request, report = () => {}, pause = () => new Promise(resolve => setTimeout(resolve, 0))) {
+    const theme = UNDER.THEMES.find(item => item.key === request.theme);
+    if (!theme) throw new Error('Biome không hợp lệ.');
+    const from = +request.from || 1;
+    if (!underCatalog().starts.includes(from)) throw new Error('Tầng xuất phát không hợp lệ.');
+    const runs = Math.max(1, Math.min(1000, Math.round(+request.runs || 100)));
+    const steps = buffSteps(request.shinyBuff);
+    const mons = buildMons(request.team || []);
+    const save = underSave(mons, steps);
+    const errors = underErrors(mons, save);
+    if (errors.length) throw new Error(errors.join('\n'));
+    G.setOfflineState(save);
+    const floors = [];
+    let timeMs = 0, done = 0;
+    const loot = {money: 0, shards: 0, fossils: 0, plates: 0, geodes: [0, 0, 0, 0, 0]};
+    for (; done < runs; done++) {
+      const result = await U.simulate(mons, U.themeOf(theme.key), from, null);
+      floors.push(result.floors);
+      // The game ends an expedition one step after its last event.
+      timeMs += (Math.max(result.end ?? 0, result.at[result.at.length - 1] ?? result.steps) + 1) * UNDER.STEP_MS;
+      const sum = U.lootSum({res: result}, result.floors);
+      loot.money += sum.money;
+      loot.shards += sum.shards;
+      loot.fossils += sum.fossils.length;
+      loot.plates += sum.plates.length;
+      sum.geodes.forEach((count, tier) => { loot.geodes[tier] += count; });
+      if ((done + 1) % 5 === 0 && done + 1 < runs) {
+        report({done: done + 1, runs, floors: floors.reduce((a, b) => a + b, 0) / floors.length});
+        if (await pause() === false) { done++; break; }
+      }
+    }
+    const sorted = [...floors].sort((a, b) => a - b);
+    const at = share => sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))];
+    const per = value => value / done;
+    return {
+      theme: underCatalog().themes.find(item => item.key === theme.key), from, runs: done,
+      shinyBuff: Object.fromEntries(Object.entries(steps).map(([key, step]) => [key, step * CONFIG.SHINY_DEX.MAX / CONFIG.SHINY_DEX.STEPS])),
+      floors: {average: per(floors.reduce((a, b) => a + b, 0)), min: sorted[0], low: at(.1), median: at(.5), high: at(.9), max: sorted[sorted.length - 1]},
+      timeMs: per(timeMs),
+      loot: {money: per(loot.money), shards: per(loot.shards), fossils: per(loot.fossils), plates: per(loot.plates), geodes: loot.geodes.map(per)},
+      team: mons.map(mon => describe(mon, save)), at: Date.now(), build: R.BUNDLE_BUILD
+    };
+  }
+
+  // ---------- Candy Factory ----------
+  const Candy = R.CandyRun;
+  const CANDY = CONFIG.CANDY_RUN;
+  // The game has no last floor; a run that reaches this many floors stops here.
+  const CANDY_FLOORS = 500;
+  const CANDY_ITEMS = {'exp-candy-xl': 'Exp. Candy XL', 'exp-candy-big': 'Exp. Candy Big', 'rare-candy': 'Rare Candy'};
+  // The game's day (Raids.dateKey): the calendar date in Europe/Paris. Each floor's trainer is rolled from
+  // `candy|<day>|<floor>`, so the same type gives different opponents on different days.
+  const PARIS_DAY = new Intl.DateTimeFormat('en-CA', {timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit'});
+  function gameDay(time = Date.now()) {
+    const parts = Object.fromEntries(PARIS_DAY.formatToParts(time).map(part => [part.type, part.value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  }
+
+  function candyCatalog() {
+    return {teamSize: CANDY.TEAM, types: [...Candy.TYPES], floors: CANDY_FLOORS, campEvery: CANDY.CAMP, items: CANDY_ITEMS};
+  }
+
+  // Story finished in every region, so the trainers use the full Pokédex pool (the game widens it as regions are done).
+  function candySave(mons, steps) {
+    const save = fakeSave(mons, steps);
+    const last = R.STORY.CHAPTERS.length - 1;
+    save.adv = {chapter: last, unlocked: last + 1, badges: [CANDY.UNLOCK], capture: {on: false, shiny: false}, gifts: {}, nodes: [], node: 0};
+    return save;
+  }
+
+  // One run from floor 1, as Candy.newRun builds it: levels above 100 are capped, the team keeps rank and Taste.
+  function candyTrial(save, mons, day, type) {
+    const state = structuredClone(save);
+    return G.sandbox(state, () => {
+      const run = {day, type, from: 1, floor: 1, ms: 0, got: {}, skipPaid: true,
+        mons: mons.map(mon => ({uid: 'c:' + mon.uid, src: mon.uid, id: mon.id, level: Math.min(mon.level, 100), xp: 0, shiny: !!mon.shiny,
+          ...(mon.rank ? {rank: mon.rank} : {}), ...(mon.taste ? {taste: structuredClone(mon.taste)} : {})}))};
+      Candy.state().run = run;
+      let steps = 0;
+      try {
+        if (!R.Adventure.startTower(true, 'candy')) throw new Error('Không khởi tạo được Candy Factory.');
+        for (; steps < 400000 && state.adv.tower && run.floor <= CANDY_FLOORS; steps++) R.Adventure.step();
+        return {floors: run.floor - 1, steps, got: {...run.got}};
+      } finally {
+        Candy.finish();
+      }
+    });
+  }
+
+  async function candyCheck(request, report = () => {}, pause = () => new Promise(resolve => setTimeout(resolve, 0))) {
+    const type = request.type;
+    if (!Candy.TYPES.includes(type)) throw new Error('Hãy chọn hệ Candy Factory hôm nay.');
+    const runs = Math.max(1, Math.min(1000, Math.round(+request.runs || 30)));
+    const steps = buffSteps(request.shinyBuff);
+    const mons = buildMons(request.team || []);
+    const save = candySave(mons, steps);
+    const errors = teamErrors(mons, {tier: 0});
+    if (mons.length > CANDY.TEAM) errors.push(`Đội Candy Factory tối đa ${CANDY.TEAM} Pokémon.`);
+    G.sandbox(save, () => mons.forEach((mon, index) => {
+      if (!Candy.allowed(mon)) errors.push(`Ô ${index + 1}: game không cho vào Candy Factory.`);
+    }));
+    if (errors.length) throw new Error(errors.join('\n'));
+    // The day is read once, when Check is pressed, like the game's own day at that moment.
+    frozenTime = Date.now();
+    const day = gameDay(frozenTime);
+    const floors = [], got = {};
+    let stepSum = 0, done = 0;
+    for (; done < runs; done++) {
+      const result = candyTrial(save, mons, day, type);
+      floors.push(result.floors);
+      stepSum += result.steps;
+      for (const [item, count] of Object.entries(result.got)) got[item] = (got[item] || 0) + count;
+      if ((done + 1) % 2 === 0 && done + 1 < runs) {
+        report({done: done + 1, runs, floors: floors.reduce((a, b) => a + b, 0) / floors.length});
+        if (await pause() === false) { done++; break; }
+      }
+    }
+    const sorted = [...floors].sort((a, b) => a - b);
+    const at = share => sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))];
+    // Floor 1's trainer for this day, to show that the lineup depends on the date.
+    const firstFloor = G.sandbox(structuredClone(save), () => Candy.floorOf(1, {day, type}).team.map(([id]) => ({id, name: pokemonName(id)})));
+    return {
+      day, type, runs: done, capped: CANDY_FLOORS,
+      shinyBuff: Object.fromEntries(Object.entries(steps).map(([key, step]) => [key, step * CONFIG.SHINY_DEX.MAX / CONFIG.SHINY_DEX.STEPS])),
+      floors: {average: floors.reduce((a, b) => a + b, 0) / done, min: sorted[0], low: at(.1), median: at(.5), high: at(.9), max: sorted[sorted.length - 1]},
+      timeMs: runTimeMs(stepSum / done),
+      loot: Object.fromEntries(Object.keys(CANDY_ITEMS).map(item => [item, (got[item] || 0) / done])),
+      firstFloor, team: mons.map(mon => describe(mon, save)), at: frozenTime, build: R.BUNDLE_BUILD
     };
   }
 
@@ -208,5 +375,5 @@
     };
   }
 
-  root.CheckEngine = {catalog, check, shinyDexFor, shinyDexSpecies, buildMons, fakeSave, pokemonName};
+  root.CheckEngine = {catalog, check, underCheck, candyCheck, gameDay, shinyDexFor, shinyDexSpecies, buildMons, fakeSave, pokemonName};
 })(globalThis);

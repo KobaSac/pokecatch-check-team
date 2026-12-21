@@ -8,7 +8,8 @@ globalThis.createLegendEngine = function (R, teamEngine, labels = globalThis.Tea
   const captureTier = 7;
   const battleTier = boss => boss.tier === captureTier ? 1 :
     isChroma(boss) ? R.CONFIG.ELITE.TIERS.at(-1) : boss.tier;
-  const chromaStage = zone => zone.mega ? 2 : 1;
+  // Since v0.6.291 the zone run turns chroma 1 into 2: the shiny raid starts at Elite V with no win needed first.
+  const chromaStage = () => 2;
   const formNames = {
     73821:'Primal Kyogre',73831:'Primal Groudon',
     38601:'Deoxys (Attack)',38602:'Deoxys (Defense)',38603:'Deoxys (Speed)',
