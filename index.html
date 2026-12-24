@@ -4,16 +4,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PokeCatch Check Team</title>
-<link rel="icon" href="favicon.ico?v=2026-12-21b">
-<link rel="stylesheet" href="style.css?v=2026-12-21b">
+<meta name="description" content="Xếp đội và kiểm tra tỉ lệ thắng boss trong PokeCatch, miễn phí.">
+<!-- Link preview on Facebook, Discord, Zalo…: og:image must be a full URL. -->
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://pokecatch-check-team.pages.dev/">
+<meta property="og:title" content="PokeCatch Check Team">
+<meta property="og:description" content="Xếp đội và kiểm tra tỉ lệ thắng boss trong PokeCatch, miễn phí.">
+<meta property="og:image" content="https://pokecatch-check-team.pages.dev/og-image.png?v=2026-12-22a">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="498">
+<meta property="og:image:height" content="498">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="favicon.ico?v=2026-12-24a">
+<link rel="stylesheet" href="style.css?v=2026-12-24a">
 </head>
 <body>
+<div id="boot" class="boot" role="status" aria-live="polite">
+  <div class="boot-box">
+    <div class="spinner" aria-hidden="true"></div>
+    <p id="boot-text">Đang tải…</p>
+    <p class="boot-sub">Dữ liệu của bạn vẫn được giữ nguyên.</p>
+  </div>
+</div>
 <header class="top">
   <h1>PokeCatch Check Team</h1>
-  <div class="data-tools">
-    <button id="export" type="button" title="Tải về một file chứa My PC, đội đã lưu, buff shiny và đội đang xếp">Xuất dữ liệu</button>
-    <button id="import" type="button" title="Nạp file đã xuất (thay toàn bộ dữ liệu hiện tại)">Nhập dữ liệu</button>
-    <input id="import-file" type="file" accept=".json,application/json" hidden>
+  <div class="head-tools">
+    <button id="donate-open" class="data-open" type="button" aria-haspopup="dialog">Khều Donate</button>
+    <button id="data-open" class="data-open" type="button" title="Xuất hoặc nhập dữ liệu" aria-haspopup="dialog">Nhập / Xuất dữ liệu</button>
   </div>
 </header>
 
@@ -43,7 +60,7 @@
         </div>
         <input id="pc-filter" type="search" autocomplete="off" placeholder="Lọc PC theo tên / ghi chú…" disabled aria-label="Lọc Pokémon trong PC">
       </div>
-      <p id="pc-empty" class="hint">PC đang trống. Thêm những con bạn hay dùng cùng Level, Rank, Taste của chúng; ở các tab đội, các con trong PC hiện đầu danh sách tìm kiếm và tự mang theo thông số.</p>
+      <p id="pc-empty" class="hint" hidden>PC đang trống. Thêm những con bạn hay dùng cùng Level, Rank, Taste của chúng; ở các tab đội, các con trong PC hiện đầu danh sách tìm kiếm và tự mang theo thông số.</p>
       <div id="pc-grid" class="pc-grid"></div>
       <p class="hint">Bấm vào một con để sửa Level, Rank, Taste, ghi chú hoặc xóa. Mỗi dạng có tối đa một con thường và một con shiny (Garchomp và Mega Garchomp là hai dạng khác nhau). Sửa con trong PC ở bất kỳ đâu, trong PC hay trong ô đội, đều đổi ở mọi nơi đang dùng nó.</p>
     </section>
@@ -165,6 +182,11 @@
     </section>
 
     <section id="candy-result" class="card result" hidden aria-live="polite"></section>
+
+    <section class="card" aria-labelledby="candy-saved-title">
+      <h2 id="candy-saved-title">Đội đã lưu</h2>
+      <div id="candy-saved" class="wrap"></div>
+    </section>
   </div>
 </main>
 
@@ -173,9 +195,48 @@
   <p id="build"></p>
 </footer>
 <dialog id="pc-dialog" aria-label="Sửa Pokémon trong PC"></dialog>
-<button id="discord" class="discord" type="button" title="Bấm để sao chép tên Discord">Discord: <b>kobasac</b></button>
+<dialog id="data-dialog" aria-labelledby="data-title">
+  <div class="pc-dialog">
+    <div class="pc-head">
+      <div class="name" id="data-title">Nhập / Xuất dữ liệu</div>
+      <button id="data-close" type="button" class="close" aria-label="Đóng">×</button>
+    </div>
+    <div class="data-block">
+      <h3>Xuất dữ liệu</h3>
+      <p class="hint">Tải về một file chứa My PC, đội đã lưu, buff shiny và đội đang xếp.</p>
+      <button id="export" type="button" class="primary">Tải file về</button>
+    </div>
+    <div class="data-block">
+      <h3>Nhập dữ liệu</h3>
+      <p class="hint">Nạp file đã xuất. Toàn bộ dữ liệu hiện tại trên trang sẽ bị thay.</p>
+      <button id="import" type="button">Chọn file…</button>
+      <input id="import-file" type="file" accept=".json,application/json" hidden>
+    </div>
+  </div>
+</dialog>
+<dialog id="donate-dialog" aria-labelledby="donate-title">
+  <div class="pc-dialog">
+    <div class="pc-head">
+      <div class="name" id="donate-title">Khều Donate</div>
+      <button id="donate-close" type="button" class="close" aria-label="Đóng">×</button>
+    </div>
+    <div class="donate-text">
+      <p>Đây là trang web miễn phí, mọi tính năng đều có thể dùng thoải mái mà không cần trả phí.</p>
+      <p>Chỉ cần các bạn sử dụng chính là sự ủng hộ lớn nhất với mình.</p>
+      <p>Nếu có góp ý hoặc đề xuất tính năng, vui lòng liên hệ Discord: <a id="donate-discord" class="discord-name" href="#">kobasac</a>.</p>
+    </div>
+    <!-- Shown only once donate-qr.png exists next to index.html: drop the QR image there to turn this on.
+         app.js sets src from data-src, so link previews never pick the QR as the page image. -->
+    <div id="donate-qr" class="donate-qr" hidden>
+      <p class="hint">Nếu thấy trang có ích và muốn mời mình ly cà phê ☕, bạn có thể quét mã dưới đây. Không bắt buộc đâu nhé!</p>
+      <button id="donate-qr-toggle" type="button">Hiện mã QR</button>
+      <img id="donate-qr-image" data-src="donate-qr.png?v=2026-12-24a" alt="Mã QR ủng hộ" width="150" height="150" hidden>
+    </div>
+  </div>
+</dialog>
+<a id="discord" class="discord" href="#">Discord: <b>kobasac</b></a>
 <!-- Bump v on every release: app.js hands it to the worker, which adds it to every script it loads, so no browser mixes cached old files with new ones. -->
-<script src="icons/sheet.js?v=2026-12-21b"></script>
-<script src="app.js?v=2026-12-21b"></script>
+<script src="icons/sheet.js?v=2026-12-24a"></script>
+<script src="app.js?v=2026-12-24a"></script>
 </body>
 </html>

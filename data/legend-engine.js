@@ -3,7 +3,9 @@ globalThis.createLegendEngine = function (R, teamEngine, labels = globalThis.Tea
   const G = R.Game, A = R.Adventure, S = R.STORY, L = R.LegendZones;
   const root = globalThis;
   const chromaTier = 6;
-  const hasChroma = zone => !zone.wb && !zone.noElite && R.CONFIG.ELITE.CHROMA?.ON;
+  // Genesect Drives have no Elite tiers of their own (noElite), but their shiny raid opens once the shiny of
+  // chromaOf (Genesect) is caught. It is fought with the Elite V rules like every other shiny raid.
+  const hasChroma = zone => !zone.wb && (!zone.noElite || !!zone.chromaOf) && !!R.CONFIG.ELITE.CHROMA?.ON;
   const isChroma = boss => boss.tier === chromaTier;
   const captureTier = 7;
   const battleTier = boss => boss.tier === captureTier ? 1 :
@@ -19,8 +21,9 @@ globalThis.createLegendEngine = function (R, teamEngine, labels = globalThis.Tea
     648:'Meloetta (Aria)',64801:'Meloetta (Pirouette)',64901:'Genesect (Douse Drive)',
     64902:'Genesect (Shock Drive)',64903:'Genesect (Burn Drive)',64904:'Genesect (Chill Drive)',720:'Hoopa (Confined)',72001:'Hoopa (Unbound)'
   };
-  const tiersFor = zone => zone.wb || zone.noElite ? [0] :
-    [zone.mega ? captureTier : 0, ...R.CONFIG.ELITE.TIERS, ...(hasChroma(zone) ? [chromaTier] : [])];
+  const tiersFor = zone => zone.wb ? [0] :
+    [zone.mega ? captureTier : 0, ...(zone.noElite ? [] : R.CONFIG.ELITE.TIERS), ...(hasChroma(zone) ? [chromaTier] : [])];
+  const nameOf = id => formNames[id] || pokemonNames[id] || root.PokemonData?.[id]?.name || G.DEX[id].name;
   function zoneFor(boss) {
     const zone = L.get(boss?.zoneId);
     if (!zone || !(zone.forms || [zone.id]).includes(boss.foeId)) throw new Error('Boss Legendary không hợp lệ.');
@@ -46,13 +49,14 @@ globalThis.createLegendEngine = function (R, teamEngine, labels = globalThis.Tea
       key: `legend:${zone.id}:${id}`, zoneId: zone.id, foeId: id, id,
       region: zone.region,
       chapter: zoneChapter(zone),
-      name: zone.wb ? 'Arceus (World Boss)' : formNames[id] || pokemonNames[id] || root.PokemonData?.[id]?.name || G.DEX[id].name,
+      name: zone.wb ? 'Arceus (World Boss)' : nameOf(id),
       megaRaid: !!zone.mega,
       worldBoss: !!zone.wb,
       roaming: !!zone.roam,
       level: R.CONFIG.MAX_LEVEL, types: G.DEX[id].types,
       place: labels?.[zone.zone] || zone.zone,
       tiers: tiersFor(zone),
+      ...(zone.chromaOf ? {shinyAfter: nameOf(zone.chromaOf)} : {}),
       wildBefore: zone.areas?.length ? R.CONFIG.LEGEND_ZONE.WILD : 0
     })));
   }

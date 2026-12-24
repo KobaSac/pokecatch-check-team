@@ -18,7 +18,7 @@ Danh sách những con bạn hay dùng, hiện dạng lưới icon (✨ shiny, R
 
 ### Tab Boss Legend
 
-1. Chọn **Vùng → Boss → Cấp** (Thường, Elite I–V, Shiny sau Elite V; Legend Mega Raid có thêm Bắt thường / Bắt shiny). Có cả Pokémon League Elite và World Boss.
+1. Chọn **Vùng → Boss → Cấp** (Thường, Elite I–V, Shiny sau Elite V; Genesect Drive chỉ có Thường và Shiny; Legend Mega Raid có thêm Bắt thường / Bắt shiny). Có cả Pokémon League Elite và World Boss.
 2. Xếp tối đa 6 Pokémon, bấm **Check**. Kết quả: tỉ lệ thắng, khoảng tin cậy Wilson 95%, thời gian trung bình các lượt thắng (tốc độ nhanh nhất của game) và chỉ số từng con.
 3. Bấm **Save đội này** để lưu thành một dòng trong bảng **Đội đã lưu** cuối tab (boss, cấp, đội, tỉ lệ thắng, thời gian thắng trung bình). Nút **Mở** đưa đội và boss về khung chỉnh, **Xóa** để bỏ.
 

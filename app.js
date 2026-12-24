@@ -7,6 +7,7 @@
   const SAVED_KEY = 'pokecatch-under-saved-v1';
   const LEGEND_SAVED_KEY = 'pokecatch-legend-saved-v1';
   const PC_KEY = 'pokecatch-pc-v1';
+  const CANDY_SAVED_KEY = 'pokecatch-candy-saved-v1';
   const TABS = ['pc', 'legend', 'under', 'candy'];
   const TEAM_TABS = ['legend', 'under', 'candy'];
   const STAT_LABELS = {hp: 'HP', atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe'};
@@ -17,6 +18,29 @@
   const DRAG_THRESHOLD = 6;
   const $ = id => document.getElementById(id);
   const VERSION = new URL(document.currentScript.src).search; // '?v=…' from index.html, passed on to the worker
+
+  const VERSION_KEY = 'pokecatch-app-version';
+  // The page's lists (Pokémon, bosses, biomes…) from the last load of this release: with it the page opens at once,
+  // while the worker reads the game data in the background. Only a Check has to wait for the worker.
+  const CATALOG_KEY = 'pokecatch-catalog-cache';
+  let workerReady = false;
+  try {
+    const last = localStorage.getItem(VERSION_KEY);
+    if (last && last !== VERSION) $('boot-text').textContent = 'Đang cập nhật phiên bản mới…';
+  } catch { /* private mode */ }
+  function bootDone() {
+    try { localStorage.setItem(VERSION_KEY, VERSION); } catch { /* private mode */ }
+    $('boot')?.remove();
+  }
+  function bootFailed(message) {
+    const boot = $('boot');
+    if (!boot) return false;
+    boot.classList.add('failed');
+    $('boot-text').textContent = 'Không tải được dữ liệu.';
+    boot.querySelector('.boot-sub').textContent = `${message} Dữ liệu của bạn vẫn còn, hãy thử tải lại trang.`;
+    boot.querySelector('.boot-box').append(el('button', {type: 'button', class: 'primary', text: 'Tải lại trang', onclick: () => location.reload()}));
+    return true;
+  }
 
   let catalog = null;
   let bosses = new Map();
@@ -32,6 +56,9 @@
   let saved = [];
   let legendSaved = [];
   let pc = []; // My PC: slot objects with a uid and a note
+  // Stored items this build cannot read (e.g. a Pokémon id or boss key that changed): kept as-is, never dropped on save.
+  let pcUnknown = [], savedUnknown = [], legendUnknown = [];
+  let candySaved = [], candyUnknown = [];
   const lastCheck = {legend: null, under: null, candy: null}; // {signature, result}
 
   // ---------- helpers ----------
@@ -84,6 +111,7 @@
   function difficultyLabel(boss, tier) {
     if (tier === 7) return 'Bắt thường';
     if (tier === 6 && boss?.megaRaid) return '✦ Bắt shiny sau Elite V';
+    if (tier === 6 && boss?.shinyAfter) return `✦ Shiny (sau khi bắt shiny ${boss.shinyAfter})`;
     if (tier === 6) return '✦ Shiny sau Elite V';
     if (tier) return `Elite ${['', 'I', 'II', 'III', 'IV', 'V'][tier]}`;
     return 'Thường';
@@ -125,7 +153,7 @@
   function save() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(toWire()));
-      localStorage.setItem(PC_KEY, JSON.stringify(pc.map(entry => ({u: entry.uid, n: entry.note || '', w: snapshotWire(entry)}))));
+      localStorage.setItem(PC_KEY, JSON.stringify([...pc.map(entry => ({u: entry.uid, n: entry.note || '', w: snapshotWire(entry)})), ...pcUnknown]));
     } catch { /* private mode */ }
   }
   const sameMon = (a, b) => a.id === b.id && !!a.shiny === !!b.shiny; // same form, both normal or both shiny
@@ -133,19 +161,48 @@
   function readJson(key) {
     try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
   }
+  // Before the first load of each game-data build, copy the stored data to a backup key, so an update can never lose it.
+  // Only the newest BACKUP_KEEP copies are kept, so old builds never fill the storage.
+  const BACKUP_PREFIX = 'pokecatch-backup-', BACKUP_KEEP = 3;
+  function backupOnce() {
+    try {
+      const key = `${BACKUP_PREFIX}${catalog.build}`;
+      if (localStorage.getItem(key)) return;
+      const data = Object.fromEntries([STORAGE_KEY, LEGACY_KEY, PC_KEY, LEGEND_SAVED_KEY, SAVED_KEY, CANDY_SAVED_KEY].map(k => [k, readJson(k)]).filter(([, v]) => v != null));
+      if (!Object.keys(data).length) return;
+      pruneBackups(BACKUP_KEEP - 1); // make room first, so a nearly full storage still takes the new copy
+      localStorage.setItem(key, JSON.stringify({at: new Date().toISOString(), data}));
+    } catch { /* private mode or storage full */ }
+  }
+  function pruneBackups(keep) {
+    const backups = Object.keys(localStorage).filter(k => k.startsWith(BACKUP_PREFIX))
+      .map(k => ({k, at: String(readJson(k)?.at || '')})) // an unreadable copy sorts as the oldest
+      .sort((a, b) => b.at.localeCompare(a.at));
+    for (const {k} of backups.slice(keep)) localStorage.removeItem(k);
+  }
   function restore() {
     let wire = readJson(STORAGE_KEY);
     const legacy = !wire && readJson(LEGACY_KEY);
     if (legacy) wire = {s: legacy.s, l: {b: legacy.b, t: legacy.t, n: legacy.n, m: legacy.m}};
-    pc = (readJson(PC_KEY) || []).map(item => {
+    backupOnce();
+    pc = []; pcUnknown = [];
+    for (const item of readJson(PC_KEY) || []) {
       const slot = item && typeof item.u === 'string' ? slotFromWire(item.w) : null;
-      return slot ? Object.assign(slot, {uid: item.u, note: String(item.n || '')}) : null;
-    }).filter((slot, index, all) => slot && all.findIndex(other => other && sameMon(other, slot)) === index); // one normal and one shiny of each form
+      if (!slot) { if (item) pcUnknown.push(item); continue; } // unreadable here: keep it for a later build
+      if (!pc.some(other => sameMon(other, slot))) pc.push(Object.assign(slot, {uid: item.u, note: String(item.n || '')})); // one normal and one shiny of each form
+    }
     state.legend.team = emptySlots(catalog.teamSize);
     state.under.team = emptySlots(catalog.underground.teamSize);
     state.candy.team = emptySlots(catalog.candy.teamSize);
-    saved = (readJson(SAVED_KEY) || []).filter(item => item && themeOf(item.theme));
-    legendSaved = (readJson(LEGEND_SAVED_KEY) || []).filter(item => item && bosses.has(item.boss));
+    const rawSaved = (readJson(SAVED_KEY) || []).filter(Boolean);
+    saved = rawSaved.filter(item => themeOf(item.theme));
+    savedUnknown = rawSaved.filter(item => !themeOf(item.theme));
+    const rawLegend = (readJson(LEGEND_SAVED_KEY) || []).filter(Boolean);
+    legendSaved = rawLegend.filter(item => bosses.has(item.boss));
+    legendUnknown = rawLegend.filter(item => !bosses.has(item.boss));
+    const rawCandy = (readJson(CANDY_SAVED_KEY) || []).filter(Boolean);
+    candySaved = rawCandy.filter(item => catalog.candy.types.includes(item.type));
+    candyUnknown = rawCandy.filter(item => !catalog.candy.types.includes(item.type));
     if (!wire) return;
     state.buffs = Object.fromEntries(catalog.shinyDex.regions.map(region => [region.key, validBuff(wire.s?.[region.key])]));
     if (TABS.includes(wire.tab)) state.tab = wire.tab;
@@ -165,8 +222,9 @@
   }
   function storeSaved() {
     try {
-      localStorage.setItem(SAVED_KEY, JSON.stringify(saved));
-      localStorage.setItem(LEGEND_SAVED_KEY, JSON.stringify(legendSaved));
+      localStorage.setItem(SAVED_KEY, JSON.stringify([...saved, ...savedUnknown]));
+      localStorage.setItem(LEGEND_SAVED_KEY, JSON.stringify([...legendSaved, ...legendUnknown]));
+      localStorage.setItem(CANDY_SAVED_KEY, JSON.stringify([...candySaved, ...candyUnknown]));
     } catch { /* private mode */ }
   }
 
@@ -613,7 +671,12 @@
   function startWorker() {
     worker = new Worker(`worker.js${VERSION}`);
     worker.onmessage = ({data}) => {
-      if (data.type === 'catalog') onCatalog(data.catalog);
+      if (data.type === 'catalog') {
+        workerReady = true;
+        if (running) setStatus(running, 'Dữ liệu game đã sẵn sàng, đang mô phỏng…');
+        storeCatalog(data.catalog);
+        try { onCatalog(data.catalog); } catch (error) { bootFailed(error.message || String(error)); throw error; }
+      }
       else if (data.type === 'progress') onProgress('legend', data.done / data.runs, `Đang mô phỏng ${data.done}/${data.runs} lượt · tạm tính ${percent(data.wins / data.done)} thắng`);
       else if (data.type === 'under-progress') onProgress('under', data.done / data.runs, `Đang mô phỏng ${data.done}/${data.runs} chuyến · tạm tính ${number.format(data.floors)} tầng`);
       else if (data.type === 'result') onLegendResult(data.result);
@@ -638,7 +701,14 @@
     lastCheck[key] = {signature: signature(key), result: null};
     setRunning(key);
     $(`${key}-progress`).firstElementChild.style.width = '0';
-    worker.postMessage({type, request});
+    if (!workerReady) setStatus(key, 'Đang chuẩn bị dữ liệu game, sẽ tự chạy ngay sau đó…');
+    worker.postMessage({type, request}); // queued by the browser until the worker has loaded
+  }
+  function storeCatalog(data) {
+    try {
+      const text = JSON.stringify({v: VERSION, catalog: data});
+      if (localStorage.getItem(CATALOG_KEY) !== text) localStorage.setItem(CATALOG_KEY, text);
+    } catch { /* private mode or storage full: the page just waits for the worker next time */ }
   }
   function checkLegend() {
     const legend = state.legend;
@@ -672,7 +742,9 @@
   function stop() {
     const key = running;
     worker.terminate();
+    workerReady = false;
     startWorker();
+    worker.postMessage({type: 'catalog'});
     setRunning(null);
     if (key) setStatus(key, 'Đã dừng.');
   }
@@ -681,6 +753,7 @@
     setStatus(key, text);
   }
   function onError(message) {
+    if (!catalog && bootFailed(message)) return; // the page never loaded: say so on the cover
     const key = running || state.tab;
     setRunning(null);
     setStatus(key, message, true);
@@ -776,6 +849,14 @@
     lastCheck.candy.result = result;
     const f = result.floors, items = catalog.candy.items;
     const loot = Object.entries(result.loot).filter(([, count]) => count > 0).map(([item, count]) => `${items[item] || item} ${number.format(count)}`);
+    const team = state.candy.team.map(snapshotWire);
+    const saveButton = el('button', {type: 'button', class: 'primary', text: 'Save đội này'});
+    saveButton.addEventListener('click', () => {
+      candySaved.push({id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: result.at || new Date().toISOString(), day: result.day,
+        type: result.type, runs: result.runs, floors: f, timeMs: result.timeMs, loot: result.loot, buffs: result.shinyBuff, team});
+      storeSaved(); renderCandySaved();
+      saveButton.disabled = true; saveButton.textContent = 'Đã lưu';
+    });
     showResult('candy', [
       el('h2', {text: `Candy Factory · hệ ${typeName(result.type)} · ngày ${result.day}`}),
       staleNote(),
@@ -787,7 +868,8 @@
       el('p', {class: 'hint', text: `Đối thủ tầng 1 ngày ${result.day}: ${result.firstFloor.map(mon => mon.name).join(', ')}. Ngày khác cùng hệ sẽ gặp đội khác.`}),
       f.max >= result.capped ? el('p', {class: 'hint', text: `Có lượt chạm giới hạn mô phỏng ${number.format(result.capped)} tầng nên số tầng thật có thể cao hơn.`}) : null,
       statsTable(result.team),
-      el('p', {class: 'hint', text: `${result.runs} lượt · buff shiny: ${buffLine(result.shinyBuff)} · chỉ số như game hiển thị. Kết quả chỉ đúng cho ngày ${result.day}.`})].filter(Boolean));
+      el('p', {class: 'hint', text: `${result.runs} lượt · buff shiny: ${buffLine(result.shinyBuff)} · chỉ số như game hiển thị. Kết quả chỉ đúng cho ngày ${result.day}.`}),
+      el('div', {class: 'save-row'}, [saveButton, el('span', {class: 'hint', text: 'Lưu thành một dòng trong bảng Đội đã lưu bên dưới.'})])].filter(Boolean));
   }
 
   // ---------- saved Boss Legend teams: one row per team ----------
@@ -851,6 +933,38 @@
       }))]));
   }
 
+  // ---------- saved Candy Factory teams: one row per team ----------
+  function openCandySaved(item) {
+    const opened = openSavedTeam(item.team, catalog.candy.teamSize);
+    Object.assign(state.candy, {type: item.type, team: opened.team});
+    renderCandyPicker(); candyEditor.render(); changed();
+    setStatus('candy', `${opened.status} Đối thủ đổi theo ngày: kết quả cũ là của ngày ${item.day}.`);
+    $('panel-candy').scrollIntoView({behavior: 'smooth', block: 'start'});
+  }
+  function renderCandySaved() {
+    if (!candySaved.length) { $('candy-saved').replaceChildren(el('p', {class: 'hint', text: 'Chưa có đội. Check xong bấm Save đội này để lưu.'})); return; }
+    const rows = [...candySaved].sort((a, b) => a.type.localeCompare(b.type) || b.floors.average - a.floors.average);
+    $('candy-saved').replaceChildren(el('table', {class: 'saved-table'}, [
+      el('thead', {}, el('tr', {}, ['Hệ', 'Đội', 'Tầng TB', '80%', 'TG TB', 'Lượt', 'Ngày game', ''].map(text => el('th', {text})))),
+      el('tbody', {}, rows.map(item => {
+        const mons = item.team.map(slotFromWire).filter(Boolean);
+        return el('tr', {}, [
+          el('td', {text: typeName(item.type)}),
+          el('td', {}, el('div', {class: 'mons'}, mons.map(slot => { const mon = icon(slot.id, 30, slot.shiny); mon.title = slotTitle(slot); mon.removeAttribute('aria-hidden'); return mon; }))),
+          el('td', {class: 'num', text: number.format(item.floors.average)}),
+          el('td', {class: 'num', text: `${item.floors.low}–${item.floors.high}`}),
+          el('td', {class: 'num', text: formatTime(item.timeMs)}),
+          el('td', {class: 'num', text: number.format(item.runs)}),
+          el('td', {text: item.day || new Date(item.at).toLocaleDateString('vi-VN'), title: `Buff shiny: ${buffLine(item.buffs)}`}),
+          el('td', {}, el('div', {class: 'btns'}, [
+            el('button', {type: 'button', text: 'Mở', title: 'Mở đội này để chỉnh và check lại', onclick: () => openCandySaved(item)}),
+            el('button', {type: 'button', text: 'Xóa', onclick: () => {
+              if (!confirm('Xóa đội đã lưu này?')) return;
+              candySaved = candySaved.filter(other => other !== item); storeSaved(); renderCandySaved();
+            }})]))]);
+      }))]));
+  }
+
   // ---------- saved Underground teams ----------
   function openSaved(item) {
     state.under.theme = item.theme;
@@ -892,7 +1006,7 @@
   }
 
   // ---------- export / import: one JSON file with everything this page keeps in localStorage ----------
-  const DATA_KEYS = [STORAGE_KEY, PC_KEY, LEGEND_SAVED_KEY, SAVED_KEY];
+  const DATA_KEYS = [STORAGE_KEY, PC_KEY, LEGEND_SAVED_KEY, SAVED_KEY, CANDY_SAVED_KEY];
   const EXPORT_APP = 'pokecatch-check-team';
   function exportData() {
     if (catalog) save(); // before the catalog loads, state is not restored yet: export what is stored
@@ -910,7 +1024,7 @@
     const data = parsed?.app === EXPORT_APP && parsed.data && typeof parsed.data === 'object' ? parsed.data : null;
     if (!data || !DATA_KEYS.some(key => key in data)) { alert('File không đúng: hãy chọn file đã tạo bằng nút Xuất dữ liệu.'); return; }
     const count = (key, part) => (Array.isArray(data[key]) ? data[key].length : 0) + part;
-    const summary = `${count(PC_KEY, ' Pokémon trong PC')}, ${count(LEGEND_SAVED_KEY, ' đội Boss Legend')} và ${count(SAVED_KEY, ' đội Underground')} đã lưu`;
+    const summary = `${count(PC_KEY, ' Pokémon trong PC')}, ${count(LEGEND_SAVED_KEY, ' đội Boss Legend')}, ${count(SAVED_KEY, ' đội Underground')} và ${count(CANDY_SAVED_KEY, ' đội Candy Factory')} đã lưu`;
     const when = parsed.at ? ` (xuất lúc ${new Date(parsed.at).toLocaleString('vi-VN')})` : '';
     if (!confirm(`Nạp file${when}: ${summary}, kèm buff shiny và đội đang xếp.\nToàn bộ dữ liệu hiện tại trên trang sẽ bị thay. Tiếp tục?`)) return;
     try {
@@ -948,10 +1062,41 @@
     for (const editor of Object.values(editors)) { editor.render(); editor.enable(); }
     renderSaved();
     renderLegendSaved();
+    renderCandySaved();
     showTab(state.tab);
     setRunning(null);
+    bootDone();
   }
   $('tab-pc').addEventListener('click', () => showTab('pc'));
+  // Discord user ID (the number in discord.com/users/<id>): set it to link straight to the profile, where "Message" opens a DM.
+  // While it is empty, clicking the name copies it instead.
+  const DISCORD_NAME = 'kobasac', DISCORD_USER_ID = '1528600264272117800';
+  $('donate-open').addEventListener('click', () => $('donate-dialog').showModal());
+  $('donate-close').addEventListener('click', () => $('donate-dialog').close());
+  $('donate-dialog').addEventListener('click', event => { if (event.target === $('donate-dialog')) $('donate-dialog').close(); });
+  function linkDiscord(link) {
+    if (DISCORD_USER_ID) { Object.assign(link, {href: `https://discord.com/users/${DISCORD_USER_ID}`, target: '_blank', rel: 'noopener', title: 'Mở trang Discord của kobasac để nhắn tin'}); return; }
+    link.title = 'Bấm để sao chép tên Discord';
+    link.addEventListener('click', async event => {
+      event.preventDefault();
+      const html = link.innerHTML;
+      try { await navigator.clipboard.writeText(DISCORD_NAME); } catch { return; }
+      link.textContent = 'Đã sao chép tên Discord';
+      setTimeout(() => { link.innerHTML = html; }, 1500);
+    });
+  }
+  linkDiscord($('donate-discord'));
+  const donateQr = $('donate-qr'), donateQrImage = $('donate-qr-image'), donateQrToggle = $('donate-qr-toggle');
+  donateQrImage.addEventListener('load', () => { donateQr.hidden = false; });
+  donateQrImage.src = donateQrImage.dataset.src;
+  donateQrToggle.addEventListener('click', () => {
+    donateQrImage.hidden = false;
+    donateQrToggle.remove();
+  });
+  linkDiscord($('discord'));
+  $('data-open').addEventListener('click', () => $('data-dialog').showModal());
+  $('data-close').addEventListener('click', () => $('data-dialog').close());
+  $('data-dialog').addEventListener('click', event => { if (event.target === $('data-dialog')) $('data-dialog').close(); });
   $('export').addEventListener('click', exportData);
   $('import').addEventListener('click', () => $('import-file').click());
   $('import-file').addEventListener('change', () => {
@@ -980,12 +1125,11 @@
   $('candy-stop').addEventListener('click', stop);
   $('legend-stop').addEventListener('click', stop);
   $('under-stop').addEventListener('click', stop);
-  $('discord').addEventListener('click', async () => {
-    const button = $('discord'), html = button.innerHTML;
-    try { await navigator.clipboard.writeText('kobasac'); button.textContent = 'Đã sao chép tên Discord'; }
-    catch { return; }
-    setTimeout(() => { button.innerHTML = html; }, 1500);
-  });
   startWorker();
   worker.postMessage({type: 'catalog'});
+  // Open at once from the lists kept by the last visit of this same release.
+  const cached = readJson(CATALOG_KEY);
+  if (cached?.v === VERSION && cached.catalog) {
+    try { onCatalog(cached.catalog); } catch { try { localStorage.removeItem(CATALOG_KEY); } catch {} location.reload(); } // a bad copy: start clean
+  }
 })();

@@ -18,7 +18,7 @@ import zlib
 from pathlib import Path
 
 ASSETS = 'https://pokecatch-online.app/assets/pokemon/'
-REVISION = '?i=2012'  # a.ICON_REV in app.34dfb8a4eb.js (v0.6.292)
+REVISION = '?i=2012'  # a.ICON_REV in app.6a18c941ea.js (v0.6.311)
 SHEET_WIDTH = 1024
 GAP = 2  # transparent pixels between icons so scaled neighbours never bleed in
 OUTPUT = Path(__file__).resolve().parent.parent / 'icons'

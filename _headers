@@ -1,15 +1,14 @@
-# Cloudflare Pages: these files are always loaded with '?v=…' (index.html, worker.js, icons/sheet.js),
-# so a new release gets a new URL and browsers may keep them a year without asking again.
-# index.html is left out on purpose: it keeps the default (revalidate every visit) so it always carries the newest '?v='.
+# Versioned files (loaded with ?v=...) never change at the same URL: browsers keep them a year without asking again.
+# index.html and donate-qr.png keep the default (checked on every visit), so a new release shows up at once.
 /app.js
   Cache-Control: public, max-age=31536000, immutable
 /worker.js
   Cache-Control: public, max-age=31536000, immutable
 /check-engine.js
   Cache-Control: public, max-age=31536000, immutable
-/favicon.ico
-  Cache-Control: public, max-age=31536000, immutable
 /style.css
+  Cache-Control: public, max-age=31536000, immutable
+/favicon.ico
   Cache-Control: public, max-age=31536000, immutable
 /data/*
   Cache-Control: public, max-age=31536000, immutable

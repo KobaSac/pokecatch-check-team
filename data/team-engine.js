@@ -2,7 +2,7 @@
 globalThis.createTeamEngine = function (R, labels = globalThis.TeamLabels, pokemonNames = {}) {
   const root = globalThis;
   const G = R.Game, A = R.Adventure, S = R.STORY;
-  const SIMULATION_VERSION = 63;
+  const SIMULATION_VERSION = 64;
   const BOSS_NON_LEGEND_LIMIT = 50;
   const SHINY_BOSS_TARGET = .9;
   // "Highest win rate" treats teams within this gap as equal and prefers the one needing less investment.
@@ -164,7 +164,8 @@ globalThis.createTeamEngine = function (R, labels = globalThis.TeamLabels, pokem
     const pc = Array.isArray(save.mons) ? save.mons : [];
     const pension = (save.pension?.mons || []).map(entry => entry.mon).filter(Boolean);
     const slots = save.under?.slots || [];
-    const underground = slots.flatMap(slot => slot?.mons || []);
+    // Pokémon borrowed from a friend (v0.6.30) sit in the slot too, but are not the player's.
+    const underground = slots.flatMap(slot => slot?.mons || []).filter(mon => !mon?.lent);
     const pensionIds = new Set(pension.map(mon => mon.uid));
     const undergroundIds = new Set([
       ...underground.map(mon => mon?.uid),
